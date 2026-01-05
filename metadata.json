@@ -1,0 +1,5 @@
+{
+  "name": "HookMaster Editor",
+  "description": "A professional-grade code editor for managing server-side hooks, featuring version control, deployment status, and Gemini AI assistance.",
+  "requestFramePermissions": []
+}
