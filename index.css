@@ -1,0 +1,71 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+
+  /* Premium Dark Theme variables mapped to Tailwind colors */
+  --color-editor-bg: #18181b;      /* Zinc 900 */
+  --color-editor-sidebar: #09090b; /* Zinc 950 */
+  --color-editor-active: #27272a;  /* Zinc 800 */
+  --color-editor-text: #e4e4e7;    /* Zinc 200 */
+  --color-editor-line: #27272a;    /* Zinc 800 */
+  
+  --color-border-soft: rgba(255, 255, 255, 0.08); /* 8% opacity white for subtle borders */
+}
+
+/* Custom Utilities */
+@layer utilities {
+  .glass {
+    background: rgba(255, 255, 255, 0.03);
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+  }
+  
+  .glass-active {
+    background: rgba(59, 130, 246, 0.1); 
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(59, 130, 246, 0.3);
+    box-shadow: 0 0 12px rgba(59, 130, 246, 0.2);
+  }
+
+  .text-gradient {
+    background: linear-gradient(to right, #60a5fa, #c084fc);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    color: transparent;
+  }
+  
+  .border-soft {
+    border-color: var(--color-border-soft);
+  }
+}
+
+/* Global Styles */
+@layer base {
+  body {
+    background-color: var(--color-editor-bg);
+    color: var(--color-editor-text);
+    font-family: var(--font-sans);
+    margin: 0;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #3f3f46;
+    border-radius: 10px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #52525b;
+  }
+}

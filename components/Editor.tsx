@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useCallback } from 'react';
-import { HookFile, CodeSnippet } from '../types';
+import { HookFile } from '../types';
 import { AlertCircle, Lock } from 'lucide-react';
 import Editor, { Monaco, useMonaco } from '@monaco-editor/react';
 
@@ -9,7 +9,6 @@ interface EditorProps {
   onChange: (newContent: string) => void;
   readOnly?: boolean;
   bannerMessage?: React.ReactNode;
-  snippets?: CodeSnippet[];
 }
 
 const CodeEditor: React.FC<EditorProps> = ({ 
@@ -17,21 +16,13 @@ const CodeEditor: React.FC<EditorProps> = ({
   content, 
   onChange, 
   readOnly = false, 
-  bannerMessage, 
-  snippets = [] 
+  bannerMessage 
 }) => {
   const editorRef = useRef<any>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const resizeObserverRef = useRef<ResizeObserver | null>(null);
   const monaco = useMonaco();
   
-  // Use a ref for snippets to access latest values inside the Monaco closure
-  // without re-registering the provider constantly.
-  const snippetsRef = useRef(snippets);
-  useEffect(() => {
-    snippetsRef.current = snippets;
-  }, [snippets]);
-
   // 1. Custom Validation / Error Highlighting
   const validateCode = useCallback((model: any, monacoInstance: Monaco) => {
     if (!model) return;
@@ -85,7 +76,7 @@ const CodeEditor: React.FC<EditorProps> = ({
     monacoInstance.editor.setModelMarkers(model, "owner", markers);
   }, []);
 
-  // 2. Setup Monaco (Theme, Snippets)
+  // 2. Setup Monaco (Theme only)
   useEffect(() => {
     if (monaco) {
       monaco.editor.defineTheme('hookmaster-dark', {
@@ -94,47 +85,19 @@ const CodeEditor: React.FC<EditorProps> = ({
         rules: [
           { token: 'comment', foreground: '6A9955', fontStyle: 'italic' },
           { token: 'keyword', foreground: '569CD6', fontStyle: 'bold' },
-          { token: 'string', foreground: 'CE9178' }
+          { token: 'string', foreground: 'CE9178' },
+          { token: 'identifier', foreground: '9CDCFE' },
+          { token: 'type.identifier', foreground: '4EC9B0' }
         ],
         colors: {
-          'editor.background': '#1e1e1e',
-          'editor.lineHighlightBackground': '#2b2b2b',
-          'editorLineNumber.foreground': '#858585',
-          'editor.selectionBackground': '#264f78',
-          'editor.inactiveSelectionBackground': '#3a3d41'
+          'editor.background': '#18181b', // Zinc 900
+          'editor.lineHighlightBackground': '#27272a', // Zinc 800
+          'editorLineNumber.foreground': '#52525b', // Zinc 600
+          'editor.selectionBackground': '#2563eb40', // Blue with opacity
+          'editor.inactiveSelectionBackground': '#3f3f4680'
         }
       });
       monaco.editor.setTheme('hookmaster-dark');
-
-      const disposable = monaco.languages.registerCompletionItemProvider('javascript', {
-        provideCompletionItems: (model, position) => {
-          const word = model.getWordUntilPosition(position);
-          const range = {
-            startLineNumber: position.lineNumber,
-            endLineNumber: position.lineNumber,
-            startColumn: word.startColumn,
-            endColumn: word.endColumn,
-          };
-
-          const currentSnippets = snippetsRef.current;
-          
-          const suggestions = currentSnippets.map(s => ({
-            label: s.trigger,
-            kind: monaco.languages.CompletionItemKind.Snippet,
-            insertText: s.code,
-            documentation: s.label,
-            insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
-            detail: 'Custom Snippet',
-            range: range
-          }));
-          
-          return { suggestions: suggestions };
-        }
-      });
-
-      return () => {
-        disposable.dispose();
-      };
     }
   }, [monaco]);
 

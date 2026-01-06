@@ -103,71 +103,67 @@ const Sidebar: React.FC<SidebarProps> = ({
               key={file.id}
               onClick={() => !isEditing && onSelect(file.id)}
               className={`
-                group relative flex items-center px-3 py-2 mx-2 rounded cursor-pointer mb-1 transition-colors
-                ${isSelected ? 'bg-blue-600/20 text-blue-100 border border-blue-500/30' : 'text-gray-400 hover:bg-gray-800 hover:text-gray-200 border border-transparent'}
+                group relative flex items-center px-4 py-2.5 cursor-pointer transition-all duration-200 border-l-[3px]
+                ${isSelected 
+                    ? 'border-blue-500 bg-white/5 text-white' 
+                    : 'border-transparent text-gray-400 hover:text-gray-200 hover:bg-white/[0.02]'}
               `}
             >
               {file.filename.endsWith('.json') ? (
-                <FileJson className="h-4 w-4 mr-2 text-yellow-500 shrink-0" />
+                <FileJson className={`h-4 w-4 mr-3 shrink-0 transition-colors ${isSelected ? 'text-yellow-400' : 'text-gray-500 group-hover:text-yellow-400/70'}`} />
               ) : (
-                <FileCode className={`h-4 w-4 mr-2 shrink-0 ${file.is_deployed ? 'text-green-500' : 'text-orange-500'}`} />
+                <FileCode className={`h-4 w-4 mr-3 shrink-0 transition-colors ${file.is_deployed 
+                    ? (isSelected ? 'text-green-400' : 'text-green-600 group-hover:text-green-500') 
+                    : (isSelected ? 'text-orange-400' : 'text-gray-500 group-hover:text-orange-400')}`} 
+                />
               )}
               
-              <div className="flex-1 overflow-hidden">
+              <div className="flex-1 min-w-0">
                 {isEditing ? (
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1 mr-2">
                     <input
                       ref={editInputRef}
                       value={editName}
                       onChange={(e) => setEditName(e.target.value)}
                       onKeyDown={handleKeyDown}
                       onClick={(e) => e.stopPropagation()}
-                      className="w-full bg-gray-900 text-white text-xs px-1 py-0.5 rounded border border-blue-500 focus:outline-none"
+                      className="w-full bg-black/50 text-white text-xs px-2 py-1 rounded border border-blue-500/50 focus:outline-none focus:border-blue-500 placeholder-gray-600"
+                      placeholder="Filename..."
                     />
-                    <button onClick={handleSaveRename} className="text-green-400 hover:text-green-300"><Check className="h-3 w-3"/></button>
-                    <button onClick={handleCancelRename} className="text-red-400 hover:text-red-300"><X className="h-3 w-3"/></button>
                   </div>
                 ) : (
-                  <>
+                  <div className="flex flex-col gap-0.5">
                     <div className="flex items-center w-full">
-                        <span className="text-sm font-medium truncate flex-1">{file.filename}</span>
-                        <span className={`text-[10px] ml-2 px-1.5 py-px rounded-full font-mono border ${isSelected ? 'bg-blue-500/30 border-blue-500/20 text-blue-100' : 'bg-gray-800 border-gray-700 text-gray-500'}`}>
-                            v{file.version}
+                        <span className={`text-[13px] font-medium truncate flex-1 ${isSelected ? 'text-gray-100' : 'text-gray-400 group-hover:text-gray-300'}`}>
+                            {file.filename}
                         </span>
+                        {file.version > 1 && (
+                             <span className={`text-[10px] ml-2 px-1.5 rounded-full font-mono ${isSelected ? 'bg-blue-500/20 text-blue-300' : 'bg-gray-800 text-gray-600'}`}>
+                                v{file.version}
+                            </span>
+                        )}
                     </div>
-                    <div className="text-xs text-gray-500 truncate mt-0.5">{file.note}</div>
-                  </>
+                  </div>
                 )}
               </div>
 
               {!isEditing && (
-                <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity bg-editor-sidebar shadow-lg pl-2">
+                <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity bg-editor-sidebar pl-2 shadow-[-10px_0_10px_-5px_rgba(0,0,0,0.5)]">
                    <button 
                       onClick={(e) => handleStartRename(e, file)}
-                      className="p-1.5 text-gray-400 hover:text-blue-400 hover:bg-gray-700 rounded"
+                      className="p-1.5 text-gray-500 hover:text-white hover:bg-white/10 rounded transition-colors"
                       title="Rename"
                    >
                      <Pencil className="h-3.5 w-3.5" />
                    </button>
                    <button 
                       onClick={(e) => handleDeleteClick(e, file.id)}
-                      className="p-1.5 text-gray-400 hover:text-red-400 hover:bg-gray-700 rounded"
+                      className="p-1.5 text-gray-500 hover:text-red-400 hover:bg-white/10 rounded transition-colors"
                       title="Delete"
                    >
                      <Trash2 className="h-3.5 w-3.5" />
                    </button>
                 </div>
-              )}
-              
-              {/* Status Icons (Only show if not hovering to avoid clutter, or push them left) */}
-              {!isEditing && (
-                 <div className="ml-2 shrink-0 group-hover:hidden">
-                    {file.is_deployed ? (
-                        <CheckCircle2 className="h-3 w-3 text-green-500/50" />
-                    ) : (
-                        <AlertCircle className="h-3 w-3 text-orange-500/50" />
-                    )}
-                 </div>
               )}
             </div>
           );
