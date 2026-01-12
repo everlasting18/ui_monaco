@@ -5,11 +5,11 @@ import Sidebar from './components/Sidebar';
 import Editor from './components/Editor';
 import InfoPanel from './components/InfoPanel';
 import LogPanel, { LogEntry } from './components/LogPanel'; 
-import CommitModal from './components/CommitModal';
+// import CommitModal from './components/CommitModal'; // Removed usage
 import { Save, Rocket, RotateCcw, Bug, FileText, ArrowLeft, Terminal, CheckCircle2, Pencil, PlayCircle, Loader2 } from 'lucide-react'; 
 import { analyzeCodeHook, generateDocumentation } from './services/geminiService';
 import { executeHookCode } from './services/hookRunner';
-import { mockApi } from './services/mockApiService';
+import { apiService as mockApi } from './services/apiService';
 
 const App: React.FC = () => {
   const [hooks, setHooks] = useState<HookFile[]>([]);
@@ -25,15 +25,8 @@ const App: React.FC = () => {
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [isLogOpen, setIsLogOpen] = useState(false);
 
-  // Commit Modal State (for Save and Deploy)
-  const [commitModal, setCommitModal] = useState<{
-      isOpen: boolean;
-      mode: 'save' | 'deploy';
-      initialNote?: string;
-  }>({ isOpen: false, mode: 'save' });
-
-  // Preview State (History)
-  const [previewVersion, setPreviewVersion] = useState<{version: number, content: string, date: string} | null>(null);
+  // Commit Modal State (simplified)
+  const [isDeploying, setIsDeploying] = useState(false);
 
   // AI State
   const [isAiLoading, setIsAiLoading] = useState(false);
@@ -50,6 +43,10 @@ const App: React.FC = () => {
           message 
       }]);
   }, []);
+
+  const showToast = (message: string, type: 'success' | 'info' | 'error' = 'success') => {
+      setToast({ message, type });
+  };
 
   // Initial Data Load
   useEffect(() => {
@@ -77,7 +74,7 @@ const App: React.FC = () => {
     }
   }, [toast]);
 
-  // Suppress Monaco 'manual cancellation' errors in console
+  // Suppress Monaco errors
   useEffect(() => {
     const handler = (event: PromiseRejectionEvent) => {
         if (event.reason?.type === 'cancelation' || event.reason?.message?.includes('canceled')) {
@@ -88,13 +85,8 @@ const App: React.FC = () => {
     return () => window.removeEventListener('unhandledrejection', handler);
   }, []);
 
-  const showToast = (message: string, type: 'success' | 'info' | 'error' = 'success') => {
-      setToast({ message, type });
-  };
-
   const handleSelectHook = (id: string) => {
     setSelectedHookId(id);
-    setPreviewVersion(null);
     if(id !== selectedHookId) setAiResult(null); 
   };
 
@@ -106,36 +98,18 @@ const App: React.FC = () => {
     }));
   }, [selectedHook]);
 
-  const openCommitModal = (mode: 'save' | 'deploy', initialNote = '') => {
-      if (selectedHook) {
-          setCommitModal({ isOpen: true, mode, initialNote });
-      }
-  };
-
-  const handleConfirmCommit = async (note: string) => {
+  const handleSave = async () => {
     if (!selectedHook) return;
     
     setIsSaving(true);
-    const mode = commitModal.mode;
     const contentToCommit = unsavedChanges[selectedHook.id] || selectedHook.content;
 
     try {
-        let updatedHook: HookFile;
-
-        if (mode === 'save') {
-             updatedHook = await mockApi.updateHook(selectedHook.id, {
-                 content: contentToCommit,
-                 note: note
-             });
-             addLog(`Saved changes to ${selectedHook.filename}`, 'success');
-        } else {
-             // Save first if needed
-             if (unsavedChanges[selectedHook.id]) {
-                 await mockApi.updateHook(selectedHook.id, { content: contentToCommit });
-             }
-             updatedHook = await mockApi.deployHook(selectedHook.id, note);
-             addLog(`Deployed ${selectedHook.filename} v${updatedHook.version}`, 'success');
-        }
+        // Updated to use full hook object
+         const updatedHook = await mockApi.updateHook(selectedHook, {
+             content: contentToCommit
+         });
+         addLog(`Saved changes to ${selectedHook.filename}`, 'success');
 
         // Update local state
         setHooks(prev => prev.map(h => h.id === selectedHook.id ? updatedHook : h));
@@ -147,15 +121,44 @@ const App: React.FC = () => {
             return next;
         });
 
-        const msg = mode === 'deploy' ? `Deployed v${updatedHook.version} successfully.` : 'Changes saved successfully.';
-        showToast(msg, 'success');
+        showToast('Changes saved successfully.', 'success');
 
     } catch (err: any) {
-        showToast(err.message || "Operation failed", 'error');
+        showToast(err.message || "Save failed", 'error');
         addLog(`Error: ${err.message}`, 'error');
     } finally {
         setIsSaving(false);
     }
+  };
+
+  const handleDeploy = async () => {
+     if (!selectedHook) return;
+     if (!window.confirm("Confirm deploy to server?")) return;
+
+     setIsDeploying(true);
+     try {
+         // Save first if pending
+         if (unsavedChanges[selectedHook.id]) {
+            // Updated to use full hook object
+            await mockApi.updateHook(selectedHook, { content: unsavedChanges[selectedHook.id] });
+         }
+
+         const updatedHook = await mockApi.deployHook(selectedHook);
+         setHooks(prev => prev.map(h => h.id === selectedHook.id ? updatedHook : h));
+         setUnsavedChanges(prev => {
+            const next = {...prev};
+            delete next[selectedHook.id];
+            return next;
+         });
+         
+         addLog(`Deployed ${selectedHook.filename}`, 'success');
+         showToast('Deployed successfully.', 'success');
+     } catch(err: any) {
+         showToast(err.message, 'error');
+         addLog(`Deploy error: ${err.message}`, 'error');
+     } finally {
+         setIsDeploying(false);
+     }
   };
 
   const handleDeployAll = async () => {
@@ -167,14 +170,15 @@ const App: React.FC = () => {
     addLog("Starting batch deployment...", 'info');
 
     try {
-        const hooksToDeploy = hooks.filter(h => !h.is_deployed || unsavedChanges[h.id]);
+        const hooksToDeploy = hooks.filter(h => unsavedChanges[h.id]); 
         
         for (const hook of hooksToDeploy) {
             const content = unsavedChanges[hook.id] || hook.content;
             if (unsavedChanges[hook.id]) {
-                await mockApi.updateHook(hook.id, { content });
+                // Updated to use full hook object
+                await mockApi.updateHook(hook, { content });
             }
-            await mockApi.deployHook(hook.id, "Batch deployment");
+            await mockApi.deployHook(hook); 
             addLog(`Deployed ${hook.filename}`, 'success');
         }
 
@@ -193,73 +197,26 @@ const App: React.FC = () => {
     }
   };
 
-  const handleRollback = async () => {
-    if (!selectedHook || !previewVersion) return;
-
-    if (window.confirm(`Are you sure you want to rollback to v${previewVersion.version}?`)) {
-        setIsSaving(true);
-        const contentToRestore = previewVersion.content;
-        const note = `Rollback to v${previewVersion.version}`;
-        
-        try {
-            addLog(`Rolling back to v${previewVersion.version}...`, 'warning');
-            
-            // 1. Update content
-            await mockApi.updateHook(selectedHook.id, { content: contentToRestore });
-            
-            // 2. Deploy
-            const newHook = await mockApi.deployHook(selectedHook.id, note);
-            
-            // 3. Update UI
-            setHooks(prev => prev.map(h => h.id === selectedHook.id ? newHook : h));
-            setPreviewVersion(null);
-            setUnsavedChanges(prev => {
-                const next = { ...prev };
-                delete next[selectedHook.id];
-                return next;
-            });
-            
-            addLog("Rollback complete.", 'success');
-            showToast("Rollback successful.");
-
-        } catch (err: any) {
-            addLog(`Rollback failed: ${err.message}`, 'error');
-            showToast("Rollback failed", 'error');
-        } finally {
-            setIsSaving(false);
-        }
-    }
-  };
-
-  const handleRestoreDraft = () => {
-    if (!selectedHook || !previewVersion) return;
-    
-    const performRestore = () => {
-        setUnsavedChanges(prev => ({
-            ...prev,
-            [selectedHook.id]: previewVersion.content
-        }));
-        
-        const v = previewVersion.version;
-        setPreviewVersion(null);
-        showToast(`Restored content from v${v} to editor.`);
-        addLog(`Content restored from snapshot v${v}.`, 'info');
-    };
-
-    if (unsavedChanges[selectedHook.id]) {
-        if (window.confirm("You have unsaved changes. Overwrite them with this version?")) {
-            performRestore();
-        }
-    } else {
-        performRestore();
-    }
-  };
-
   const handleRename = async (id: string, newName: string) => {
       try {
-          const updated = await mockApi.updateHook(id, { filename: newName });
-          setHooks(prev => prev.map(h => h.id === id ? updated : h));
+          const hook = hooks.find(h => h.id === id);
+          if (!hook) return;
+
+          // Call rename API
+          await mockApi.updateHook(hook, { filename: newName });
+          
+          // Refresh hooks list from backend to get new ID
+          const refreshedHooks = await mockApi.getHooks();
+          setHooks(refreshedHooks);
+          
+          // Select the renamed file
+          const renamedHook = refreshedHooks.find(h => h.filename === newName);
+          if (renamedHook) {
+              setSelectedHookId(renamedHook.id);
+          }
+          
           addLog(`File renamed to ${newName}`, 'info');
+          showToast('File renamed successfully.', 'success');
       } catch (err: any) {
           showToast(err.message, 'error');
           addLog(`Rename failed: ${err.message}`, 'error');
@@ -269,13 +226,16 @@ const App: React.FC = () => {
   const handleDelete = async (id: string) => {
       if (window.confirm('Are you sure you want to delete this file?')) {
         try {
-            await mockApi.deleteHook(id);
+            const hook = hooks.find(h => h.id === id);
+            if (!hook) return;
+            
+            // Updated to use full hook object for correct active state handling
+            await mockApi.deleteHook(hook);
             
             setHooks(prev => prev.filter(h => h.id !== id));
             if (selectedHookId === id) {
                 const remaining = hooks.filter(h => h.id !== id);
                 setSelectedHookId(remaining.length > 0 ? remaining[0].id : null);
-                setPreviewVersion(null);
             }
             setUnsavedChanges(prev => {
                 const next = { ...prev };
@@ -341,11 +301,16 @@ const App: React.FC = () => {
   };
 
   const handleNewFile = async () => {
-      const name = `untitled_${Math.floor(Math.random()*1000)}.js`;
+      // Prompt for filename
+      const name = prompt("Enter filename (e.g., myHook.pb.js):", `untitled_${Math.floor(Math.random()*1000)}.pb.js`);
+      if (!name) return;
+
       try {
           const newHook = await mockApi.createHook(name, '// New hook logic here\n');
+          
           setHooks(prev => [...prev, newHook]);
           setSelectedHookId(newHook.id);
+          
           showToast('New file created.');
           addLog(`New file created: ${name}`, 'info');
       } catch (err: any) {
@@ -383,12 +348,8 @@ const App: React.FC = () => {
       );
   }
 
-  const displayedContent = previewVersion 
-    ? previewVersion.content 
-    : (unsavedChanges[selectedHook.id] !== undefined ? unsavedChanges[selectedHook.id] : selectedHook.content);
-
+  const displayedContent = unsavedChanges[selectedHook.id] !== undefined ? unsavedChanges[selectedHook.id] : selectedHook.content;
   const hasChanges = unsavedChanges[selectedHook.id] !== undefined;
-  const isReadOnly = !!previewVersion;
 
   return (
     <div className="flex h-screen w-screen bg-editor-bg text-gray-300 font-sans overflow-hidden selection:bg-blue-500/30">
@@ -408,41 +369,11 @@ const App: React.FC = () => {
             <div className="flex items-center gap-3 overflow-hidden">
                 <span className="text-gray-500 text-sm font-medium">my-shop / hooks /</span>
                 <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-purple-400 font-bold truncate tracking-tight">{selectedHook.filename}</span>
-                <span className="text-[10px] font-mono text-gray-400 bg-gray-800/50 px-2 py-0.5 rounded-full border border-gray-700/50 uppercase tracking-widest">v{selectedHook.version}</span>
-                {hasChanges && !isReadOnly && <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse shadow-[0_0_8px_rgba(59,130,246,0.6)]" title="Unsaved Changes"></span>}
-                {isSaving && <Loader2 className="h-3 w-3 animate-spin text-gray-500 ml-2" />}
+                {hasChanges && <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse shadow-[0_0_8px_rgba(59,130,246,0.6)]" title="Unsaved Changes"></span>}
+                {(isSaving || isDeploying) && <Loader2 className="h-3 w-3 animate-spin text-gray-500 ml-2" />}
             </div>
 
             <div className="flex items-center gap-2">
-                {isReadOnly ? (
-                    <div className="flex items-center gap-2">
-                        <button 
-                            onClick={() => setPreviewVersion(null)}
-                            className="flex items-center gap-2 px-3 py-1.5 text-gray-400 hover:text-white hover:bg-gray-800 rounded text-xs font-medium transition-colors"
-                        >
-                            <ArrowLeft className="h-3 w-3" />
-                            Exit
-                        </button>
-                        <div className="h-4 w-px bg-gray-700 mx-1"></div>
-                        <button 
-                            onClick={handleRestoreDraft}
-                            className="flex items-center gap-2 px-3 py-1.5 bg-blue-600/20 text-blue-200 border border-blue-500/30 rounded text-xs font-medium hover:bg-blue-600 hover:text-white transition-all"
-                            title="Restore this version to editor to make changes"
-                        >
-                            <Pencil className="h-3 w-3" />
-                            Restore & Edit
-                        </button>
-                        <button 
-                            onClick={handleRollback}
-                            className="flex items-center gap-2 px-3 py-1.5 bg-orange-600/20 text-orange-200 border border-orange-500/30 rounded text-xs font-medium hover:bg-orange-600 hover:text-white transition-all"
-                            title="Immediately deploy this version"
-                        >
-                            <RotateCcw className="h-3 w-3" />
-                            Rollback & Deploy
-                        </button>
-                    </div>
-                ) : (
-                    <>
                         <div className="flex items-center mr-2 bg-gray-800 rounded-md p-0.5">
                             <button 
                                 onClick={handleSimulateRun}
@@ -499,7 +430,7 @@ const App: React.FC = () => {
                         </button>
                         
                         <button 
-                            onClick={() => openCommitModal('save')}
+                            onClick={handleSave}
                             disabled={!hasChanges || isSaving}
                             className={`
                                 flex items-center gap-2 px-4 py-1.5 rounded text-sm font-medium transition-colors
@@ -513,32 +444,23 @@ const App: React.FC = () => {
                         </button>
 
                         <button 
-                            onClick={() => openCommitModal('deploy')}
-                            disabled={isSaving}
+                            onClick={handleDeploy}
+                            disabled={isDeploying || isSaving}
                             className="flex items-center gap-2 px-4 py-1.5 bg-green-700 text-white rounded text-sm font-medium hover:bg-green-600 transition-colors ml-2 disabled:opacity-50"
                         >
-                            {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}
+                            {isDeploying ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}
                             Deploy
                         </button>
-                    </>
-                )}
             </div>
         </div>
 
         <div className="flex-1 overflow-hidden relative flex flex-col">
             <div className="flex-1 overflow-hidden relative">
                 <Editor 
-                    key={`${selectedHook.id}-${isReadOnly ? 'read' : 'edit'}`}
+                    key={`${selectedHook.id}-edit`}
                     file={selectedHook} 
                     content={displayedContent}
                     onChange={handleContentChange} 
-                    readOnly={isReadOnly}
-                    bannerMessage={isReadOnly ? (
-                        <span>
-                            You are viewing a historical snapshot of <strong>Version {previewVersion?.version}</strong> ({new Date(previewVersion?.date || '').toLocaleDateString()}). 
-                            <span className="opacity-75 italic ml-1">Read-only mode.</span>
-                        </span>
-                    ) : null}
                 />
                 
                 {/* Toast Notification */}
@@ -570,19 +492,10 @@ const App: React.FC = () => {
         aiAnalysis={aiResult}
         loadingAI={isAiLoading}
         onCloseAnalysis={() => setAiResult(null)}
-        onPreviewVersion={(v, c, d) => setPreviewVersion({version: v, content: c, date: d})}
-        currentPreviewVersion={previewVersion?.version || null}
+        onPreviewVersion={() => {}} // Disabled
+        currentPreviewVersion={null}
       />
-
-      <CommitModal 
-        isOpen={commitModal.isOpen}
-        mode={commitModal.mode}
-        onClose={() => setCommitModal(prev => ({ ...prev, isOpen: false }))}
-        onConfirm={handleConfirmCommit}
-        filename={selectedHook.filename}
-        version={selectedHook.version}
-        initialNote={commitModal.initialNote}
-      />
+      {/* CommitModal removed */}
     </div>
   );
 };

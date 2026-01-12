@@ -1,157 +1,331 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { HookFile } from '../types';
-import { Clock, User, GitCommit, ShieldCheck, ShieldAlert, Sparkles, X, History, Eye, ArrowLeft } from 'lucide-react';
+import { Send, Copy, Check, Zap, Clock, Database, ChevronDown, ChevronRight, Trash2 } from 'lucide-react';
 
 interface InfoPanelProps {
   file: HookFile;
   aiAnalysis: string | null;
   loadingAI: boolean;
   onCloseAnalysis: () => void;
-  onPreviewVersion: (version: number, content: string, date: string) => void;
-  currentPreviewVersion: number | null;
 }
 
-const InfoPanel: React.FC<InfoPanelProps> = ({ 
-  file, 
-  aiAnalysis, 
-  loadingAI, 
-  onCloseAnalysis,
-  onPreviewVersion,
-  currentPreviewVersion
-}) => {
-  
-  // Mock history generation based on the current version number
-  const historyItems = React.useMemo(() => {
-    return Array.from({ length: file.version }, (_, i) => {
-      const v = file.version - i;
-      const isCurrent = v === file.version;
-      
-      // Mock mock content for previous versions
-      const mockContent = isCurrent 
-        ? file.content 
-        : `// [ARCHIVE] Content for ${file.filename} (v${v})\n// Retrieved from history snapshot.\n\nonRecordCreate((e) => {\n  // Logic for version ${v} was here...\n  console.log('Processing version ${v} logic');\n}, 'collection_${v}');`;
+interface RequestHistory {
+  id: string;
+  method: string;
+  url: string;
+  status: number;
+  time: number;
+  timestamp: Date;
+}
 
-      const date = new Date(file.updated);
-      date.setHours(date.getHours() - (i * 24)); // Mock time difference
+const InfoPanel: React.FC<InfoPanelProps> = ({ file }) => {
+  const [method, setMethod] = useState('GET');
+  const [url, setUrl] = useState('http://localhost:8090/api/');
+  const [headers, setHeaders] = useState('{\n  "Content-Type": "application/json"\n}');
+  const [body, setBody] = useState('{\n  \n}');
+  const [response, setResponse] = useState<any>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [activeSection, setActiveSection] = useState<'headers' | 'body' | 'response'>('body');
+  const [history, setHistory] = useState<RequestHistory[]>([]);
+  const [showHistory, setShowHistory] = useState(false);
 
-      return {
-        version: v,
-        date: date.toISOString(),
-        author: isCurrent ? (file.deployed_by || 'Draft') : 'admin@shop.com',
-        note: isCurrent ? file.note : `Update logic for version ${v}`,
-        content: mockContent
+  const handleSendRequest = async () => {
+    setIsLoading(true);
+    setResponse(null);
+    setActiveSection('response');
+    
+    try {
+      const parsedHeaders = JSON.parse(headers);
+      const options: RequestInit = {
+        method,
+        headers: parsedHeaders,
       };
-    });
-  }, [file]);
+
+      if (method !== 'GET' && body.trim()) {
+        options.body = body;
+      }
+
+      const startTime = Date.now();
+      const res = await fetch(url, options);
+      const endTime = Date.now();
+      const responseTime = endTime - startTime;
+      
+      const contentType = res.headers.get('content-type');
+      let data;
+      
+      if (contentType?.includes('application/json')) {
+        data = await res.json();
+      } else {
+        data = await res.text();
+      }
+
+      const newResponse = {
+        status: res.status,
+        statusText: res.statusText,
+        time: responseTime,
+        data,
+        headers: Object.fromEntries(res.headers.entries())
+      };
+
+      setResponse(newResponse);
+
+      // Add to history
+      setHistory(prev => [{
+        id: Date.now().toString(),
+        method,
+        url,
+        status: res.status,
+        time: responseTime,
+        timestamp: new Date()
+      }, ...prev.slice(0, 9)]); // Keep last 10
+
+    } catch (err: any) {
+      setResponse({
+        status: 0,
+        statusText: 'Error',
+        time: 0,
+        data: { error: err.message },
+        headers: {}
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const copyResponse = () => {
+    if (response) {
+      navigator.clipboard.writeText(JSON.stringify(response.data, null, 2));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  };
+
+  const loadFromHistory = (item: RequestHistory) => {
+    setMethod(item.method);
+    setUrl(item.url);
+    setShowHistory(false);
+  };
+
+  const clearHistory = () => {
+    setHistory([]);
+  };
+
+  const getMethodColor = (m: string) => {
+    switch(m) {
+      case 'GET': return 'text-green-400 bg-green-500/10 border-green-500/20';
+      case 'POST': return 'text-blue-400 bg-blue-500/10 border-blue-500/20';
+      case 'PUT': return 'text-yellow-400 bg-yellow-500/10 border-yellow-500/20';
+      case 'DELETE': return 'text-red-400 bg-red-500/10 border-red-500/20';
+      case 'PATCH': return 'text-purple-400 bg-purple-500/10 border-purple-500/20';
+      default: return 'text-gray-400 bg-gray-500/10 border-gray-500/20';
+    }
+  };
 
   return (
-    <div className="w-80 bg-editor-sidebar border-l border-gray-700 flex flex-col h-full">
-      <div className="p-4 border-b border-gray-700">
-        <h3 className="text-sm font-bold text-gray-200 uppercase tracking-wide mb-1">Details</h3>
+    <div className="w-96 bg-gradient-to-b from-gray-900 to-gray-950 border-l border-gray-800 flex flex-col h-full">
+      {/* Header */}
+      <div className="p-4 border-b border-gray-800 bg-gradient-to-r from-blue-500/5 to-purple-500/5">
+        <div className="flex items-center gap-2 mb-1">
+          <Zap className="h-4 w-4 text-blue-400" />
+          <h3 className="text-sm font-bold text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-purple-400 uppercase tracking-wide">
+            API Tester
+          </h3>
+        </div>
+        <p className="text-xs text-gray-500">Test your endpoints in real-time</p>
       </div>
 
-      <div className="p-5 space-y-6 flex-1 overflow-y-auto custom-scrollbar">
-        
-        {/* Status Section */}
-        <div className="space-y-3">
-             <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Status</h4>
-             <div className={`p-4 rounded-xl border flex items-center gap-3 transition-colors ${file.is_deployed 
-                ? 'bg-green-500/10 border-green-500/20 shadow-[0_4px_20px_-12px_rgba(34,197,94,0.3)]' 
-                : 'bg-orange-500/10 border-orange-500/20 shadow-[0_4px_20px_-12px_rgba(249,115,22,0.3)]'}`}>
-                
-                <div className={`p-2 rounded-lg ${file.is_deployed ? 'bg-green-500/20' : 'bg-orange-500/20'}`}>
-                    {file.is_deployed ? <ShieldCheck className="text-green-400 h-5 w-5"/> : <ShieldAlert className="text-orange-400 h-5 w-5"/>}
-                </div>
-                <div>
-                    <div className={`text-sm font-bold ${file.is_deployed ? 'text-green-100' : 'text-orange-100'}`}>
-                        {file.is_deployed ? 'Active Deployment' : 'Draft Mode'}
-                    </div>
-                    <div className={`text-xs ${file.is_deployed ? 'text-green-400/70' : 'text-orange-400/70'}`}>
-                        Current Version: <span className="font-mono">v{file.version}</span>
-                    </div>
-                </div>
+      <div className="flex-1 overflow-y-auto custom-scrollbar">
+        {/* Request Section */}
+        <div className="p-4 space-y-4">
+          {/* Method & URL */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-gray-400 uppercase tracking-wider">Request</label>
+              <button
+                onClick={() => setShowHistory(!showHistory)}
+                className="text-xs text-gray-500 hover:text-gray-300 transition-colors flex items-center gap-1"
+              >
+                {showHistory ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+                History ({history.length})
+              </button>
             </div>
-        </div>
 
-        {/* AI Analysis Card */}
-        {(aiAnalysis || loadingAI) && (
-            <div className="space-y-2 animate-in fade-in slide-in-from-right-4 duration-500">
-                 <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-bold text-purple-400/80 uppercase tracking-wider flex items-center gap-2">
-                        <Sparkles className="h-3 w-3"/> Gemini Analysis
-                    </h4>
-                    {!loadingAI && <button onClick={onCloseAnalysis} className="text-gray-500 hover:text-white transition-colors"><X className="h-3 w-3"/></button>}
-                 </div>
-                 
-                 <div className="bg-purple-500/5 border border-purple-500/10 rounded-xl p-4 text-sm text-gray-300 min-h-[100px] relative overflow-hidden group">
-                    {loadingAI ? (
-                        <div className="flex flex-col items-center justify-center h-24 gap-3 text-purple-300/50">
-                            <div className="relative">
-                                <div className="absolute inset-0 bg-purple-500 blur-xl opacity-20 animate-pulse"></div>
-                                <Sparkles className="h-6 w-6 animate-spin-slow relative z-10"/>
-                            </div>
-                            <span className="text-xs animate-pulse">Analyzing logic...</span>
-                        </div>
-                    ) : (
-                        <div className="prose prose-invert prose-sm max-w-none text-xs leading-relaxed opacity-90">
-                            {aiAnalysis}
-                        </div>
-                    )}
-                 </div>
-            </div>
-        )}
-
-        {/* Timeline Section */}
-        <div className="space-y-4 pt-2">
-            <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider flex items-center gap-2">
-                <History className="h-3 w-3"/> Deployment History
-            </h4>
-            
-            <div className="relative space-y-4">
-                {/* Connector Line */}
-                <div className="absolute left-[11px] top-3 bottom-3 w-px bg-gradient-to-b from-gray-700 via-gray-800 to-transparent"></div>
-
-                {historyItems.map((item) => (
-                    <div key={item.version} className="relative pl-8 group">
-                        {/* Timeline Dot */}
-                        <div className={`absolute left-0 top-1.5 w-[22px] h-[22px] rounded-full border-[3px] flex items-center justify-center bg-editor-sidebar z-10 transition-colors ${item.version === file.version ? 'border-blue-500 shadow-[0_0_10px_rgba(59,130,246,0.5)]' : 'border-gray-700 group-hover:border-gray-500'}`}>
-                            <div className={`w-1.5 h-1.5 rounded-full ${item.version === file.version ? 'bg-blue-400' : 'bg-gray-600'}`}></div>
-                        </div>
-                        
-                        <div className={`p-3 rounded-xl border transition-all duration-200 ${item.version === currentPreviewVersion ? 'bg-blue-500/10 border-blue-500/30' : 'bg-white/[0.02] border-white/5 hover:bg-white/[0.04] hover:border-white/10'}`}>
-                            <div className="flex items-start justify-between mb-1">
-                                <div className="flex items-center gap-2">
-                                    <span className={`text-xs font-bold font-mono px-1.5 py-0.5 rounded ${item.version === file.version ? 'bg-blue-500 text-white' : 'bg-gray-800 text-gray-400'}`}>
-                                        v{item.version}
-                                    </span>
-                                    <span className="text-[10px] text-gray-500 uppercase font-medium">{new Date(item.date).toLocaleDateString()}</span>
-                                </div>
-                                
-                                {item.version !== currentPreviewVersion && (
-                                     <button 
-                                        onClick={() => onPreviewVersion(item.version, item.content, item.date)}
-                                        className="opacity-0 group-hover:opacity-100 transition-all p-1.5 hover:bg-blue-500 hover:text-white rounded-lg text-gray-400"
-                                        title="View Snapshot"
-                                    >
-                                        <Eye className="h-3 w-3"/>
-                                    </button>
-                                )}
-                            </div>
-                            
-                            <div className="text-xs text-gray-400 mt-2 line-clamp-2">
-                                {item.note}
-                            </div>
-                            
-                            <div className="flex items-center gap-2 mt-3 pt-2 border-t border-white/5">
-                                <User className="h-3 w-3 text-gray-600"/>
-                                <span className="text-[10px] text-gray-500">{item.author}</span>
-                            </div>
-                        </div>
+            {/* History Dropdown */}
+            {showHistory && history.length > 0 && (
+              <div className="bg-gray-900 border border-gray-800 rounded-lg p-2 space-y-1 animate-in slide-in-from-top-2 duration-200">
+                <div className="flex items-center justify-between px-2 pb-1 border-b border-gray-800">
+                  <span className="text-xs text-gray-500 font-medium">Recent Requests</span>
+                  <button
+                    onClick={clearHistory}
+                    className="text-xs text-red-400 hover:text-red-300 transition-colors flex items-center gap-1"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
+                {history.map(item => (
+                  <button
+                    key={item.id}
+                    onClick={() => loadFromHistory(item)}
+                    className="w-full text-left px-2 py-1.5 rounded hover:bg-gray-800 transition-colors group"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className={`text-xs font-bold px-1.5 py-0.5 rounded ${getMethodColor(item.method)}`}>
+                        {item.method}
+                      </span>
+                      <span className="text-xs text-gray-400 truncate flex-1 font-mono">{item.url}</span>
+                      <span className={`text-xs ${item.status >= 200 && item.status < 300 ? 'text-green-400' : 'text-red-400'}`}>
+                        {item.status}
+                      </span>
                     </div>
+                  </button>
                 ))}
+              </div>
+            )}
+
+            <div className="flex gap-2">
+              <select
+                value={method}
+                onChange={(e) => setMethod(e.target.value)}
+                className={`px-3 py-2.5 rounded-lg text-xs font-bold border transition-all focus:outline-none focus:ring-2 focus:ring-blue-500/50 ${getMethodColor(method)}`}
+              >
+                <option>GET</option>
+                <option>POST</option>
+                <option>PUT</option>
+                <option>DELETE</option>
+                <option>PATCH</option>
+              </select>
+              <input
+                type="text"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder="Enter endpoint URL"
+                className="flex-1 bg-gray-900 text-white px-4 py-2.5 rounded-lg text-xs border border-gray-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 font-mono transition-all"
+              />
             </div>
+          </div>
+
+          {/* Tabs for Headers/Body */}
+          <div className="space-y-3">
+            <div className="flex gap-2 border-b border-gray-800">
+              <button
+                onClick={() => setActiveSection('headers')}
+                className={`px-3 py-2 text-xs font-medium transition-all ${
+                  activeSection === 'headers'
+                    ? 'text-blue-400 border-b-2 border-blue-400'
+                    : 'text-gray-500 hover:text-gray-300'
+                }`}
+              >
+                Headers
+              </button>
+              {method !== 'GET' && (
+                <button
+                  onClick={() => setActiveSection('body')}
+                  className={`px-3 py-2 text-xs font-medium transition-all ${
+                    activeSection === 'body'
+                      ? 'text-blue-400 border-b-2 border-blue-400'
+                      : 'text-gray-500 hover:text-gray-300'
+                  }`}
+                >
+                  Body
+                </button>
+              )}
+            </div>
+
+            {/* Headers Editor */}
+            {activeSection === 'headers' && (
+              <div className="animate-in fade-in slide-in-from-top-2 duration-200">
+                <textarea
+                  value={headers}
+                  onChange={(e) => setHeaders(e.target.value)}
+                  className="w-full bg-gray-950 text-gray-300 px-4 py-3 rounded-lg text-xs border border-gray-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 font-mono resize-none transition-all"
+                  rows={6}
+                  placeholder='{\n  "Content-Type": "application/json"\n}'
+                />
+              </div>
+            )}
+
+            {/* Body Editor */}
+            {activeSection === 'body' && method !== 'GET' && (
+              <div className="animate-in fade-in slide-in-from-top-2 duration-200">
+                <textarea
+                  value={body}
+                  onChange={(e) => setBody(e.target.value)}
+                  className="w-full bg-gray-950 text-gray-300 px-4 py-3 rounded-lg text-xs border border-gray-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 font-mono resize-none transition-all"
+                  rows={8}
+                  placeholder='{\n  "key": "value"\n}'
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Send Button */}
+          <button
+            onClick={handleSendRequest}
+            disabled={isLoading}
+            className="w-full bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 text-white px-4 py-3 rounded-lg text-xs font-bold uppercase tracking-wide transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-blue-500/20 hover:shadow-blue-500/40"
+          >
+            {isLoading ? (
+              <>
+                <div className="h-4 w-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                Sending...
+              </>
+            ) : (
+              <>
+                <Send className="h-4 w-4" />
+                Send Request
+              </>
+            )}
+          </button>
         </div>
 
+        {/* Response Section */}
+        {response && (
+          <div className="p-4 pt-0 space-y-3 animate-in fade-in slide-in-from-bottom-4 duration-300">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Database className="h-4 w-4 text-gray-500" />
+                <label className="text-xs font-bold text-gray-400 uppercase tracking-wider">Response</label>
+              </div>
+              <button
+                onClick={copyResponse}
+                className="text-gray-500 hover:text-white transition-colors p-1.5 rounded hover:bg-gray-800"
+                title="Copy response"
+              >
+                {copied ? <Check className="h-4 w-4 text-green-400" /> : <Copy className="h-4 w-4" />}
+              </button>
+            </div>
+            
+            {/* Status Info */}
+            <div className="flex items-center gap-3 p-3 bg-gray-900 border border-gray-800 rounded-lg">
+              <div className={`px-3 py-1.5 rounded-lg font-bold text-xs border ${
+                response.status >= 200 && response.status < 300
+                  ? 'bg-green-500/10 text-green-400 border-green-500/20'
+                  : response.status >= 400
+                  ? 'bg-red-500/10 text-red-400 border-red-500/20'
+                  : 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20'
+              }`}>
+                {response.status} {response.statusText}
+              </div>
+              <div className="flex items-center gap-1.5 text-xs text-gray-500">
+                <Clock className="h-3 w-3" />
+                <span className="font-mono">{response.time}ms</span>
+              </div>
+            </div>
+
+            {/* Response Body */}
+            <div className="bg-gray-950 border border-gray-800 rounded-lg overflow-hidden">
+              <div className="bg-gray-900 px-3 py-2 border-b border-gray-800">
+                <span className="text-xs font-medium text-gray-400">Response Body</span>
+              </div>
+              <div className="p-4 max-h-96 overflow-y-auto custom-scrollbar">
+                <pre className="text-xs text-gray-300 font-mono whitespace-pre-wrap break-words leading-relaxed">
+                  {JSON.stringify(response.data, null, 2)}
+                </pre>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

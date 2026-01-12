@@ -2,11 +2,8 @@ export interface HookFile {
   id: string;
   project_id: string;
   filename: string;
-  version: number;
   content: string;
-  is_deployed: boolean;
-  deployed_by: string | null;
-  note: string;
+  active?: boolean;
   created: string;
   updated: string;
 }

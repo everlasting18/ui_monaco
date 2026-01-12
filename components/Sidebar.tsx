@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { HookFile } from '../types';
-import { FileCode, FileJson, Search, Plus, AlertCircle, CheckCircle2, Pencil, Trash2, Rocket, X, Check } from 'lucide-react';
+import { FileCode, FileJson, Search, Plus, Pencil, Trash2, Rocket } from 'lucide-react';
 
 interface SidebarProps {
   files: HookFile[];
@@ -27,8 +27,7 @@ const Sidebar: React.FC<SidebarProps> = ({
   const editInputRef = useRef<HTMLInputElement>(null);
 
   const filteredFiles = files.filter(f => 
-    f.filename.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    f.note.toLowerCase().includes(searchTerm.toLowerCase())
+    f.filename.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   useEffect(() => {
@@ -67,8 +66,6 @@ const Sidebar: React.FC<SidebarProps> = ({
     if (e.key === 'Enter') handleSaveRename();
     if (e.key === 'Escape') setEditingId(null);
   };
-
-  const draftCount = files.filter(f => !f.is_deployed).length;
 
   return (
     <div className="w-64 bg-editor-sidebar border-r border-gray-700 flex flex-col h-full select-none">
@@ -112,10 +109,7 @@ const Sidebar: React.FC<SidebarProps> = ({
               {file.filename.endsWith('.json') ? (
                 <FileJson className={`h-4 w-4 mr-3 shrink-0 transition-colors ${isSelected ? 'text-yellow-400' : 'text-gray-500 group-hover:text-yellow-400/70'}`} />
               ) : (
-                <FileCode className={`h-4 w-4 mr-3 shrink-0 transition-colors ${file.is_deployed 
-                    ? (isSelected ? 'text-green-400' : 'text-green-600 group-hover:text-green-500') 
-                    : (isSelected ? 'text-orange-400' : 'text-gray-500 group-hover:text-orange-400')}`} 
-                />
+                <FileCode className={`h-4 w-4 mr-3 shrink-0 transition-colors ${isSelected ? 'text-blue-400' : 'text-gray-500 group-hover:text-blue-400'}`} />
               )}
               
               <div className="flex-1 min-w-0">
@@ -134,14 +128,16 @@ const Sidebar: React.FC<SidebarProps> = ({
                 ) : (
                   <div className="flex flex-col gap-0.5">
                     <div className="flex items-center w-full">
-                        <span className={`text-[13px] font-medium truncate flex-1 ${isSelected ? 'text-gray-100' : 'text-gray-400 group-hover:text-gray-300'}`}>
-                            {file.filename}
-                        </span>
-                        {file.version > 1 && (
-                             <span className={`text-[10px] ml-2 px-1.5 rounded-full font-mono ${isSelected ? 'bg-blue-500/20 text-blue-300' : 'bg-gray-800 text-gray-600'}`}>
-                                v{file.version}
+                        <div className="flex items-center gap-2 overflow-hidden">
+                            <span className={`text-[13px] font-medium truncate flex-1 ${isSelected ? 'text-gray-100' : 'text-gray-400 group-hover:text-gray-300'} ${!file.active && !isSelected ? 'opacity-60 italic' : ''}`}>
+                                {file.filename}
                             </span>
-                        )}
+                            {!file.active && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-yellow-500/10 text-yellow-500 border border-yellow-500/20 uppercase tracking-wider font-bold">
+                                    Draft
+                                </span>
+                            )}
+                        </div>
                     </div>
                   </div>
                 )}
@@ -173,21 +169,14 @@ const Sidebar: React.FC<SidebarProps> = ({
       <div className="p-3 border-t border-gray-700">
          <div className="flex items-center justify-between text-xs text-gray-500 mb-3">
              <span>{files.length} files</span>
-             <span>{files.filter(f => f.is_deployed).length} deployed</span>
          </div>
          
          <button 
             onClick={onDeployAll}
-            disabled={draftCount === 0}
-            className={`
-                w-full flex items-center justify-center gap-2 py-2 rounded text-xs font-bold uppercase tracking-wide transition-all
-                ${draftCount > 0 
-                    ? 'bg-blue-600 text-white hover:bg-blue-500 shadow-lg shadow-blue-900/20' 
-                    : 'bg-gray-800 text-gray-600 cursor-not-allowed'}
-            `}
+            className="w-full flex items-center justify-center gap-2 py-2 rounded text-xs font-bold uppercase tracking-wide transition-all bg-blue-600 text-white hover:bg-blue-500 shadow-lg shadow-blue-900/20"
          >
             <Rocket className="h-3 w-3" />
-            Deploy All ({draftCount})
+            Deploy All
          </button>
       </div>
     </div>

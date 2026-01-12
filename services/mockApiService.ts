@@ -1,124 +1,164 @@
-import { HookFile } from '../types';
-import { INITIAL_HOOKS, MOCK_USER } from '../constants';
+import { HookFile } from '../types'; 
 
-// --- Mock Database ---
-let dbHooks: HookFile[] = [...INITIAL_HOOKS];
-let dbVersions: Record<string, any[]> = {}; // hookId -> Array of versions
+export interface BulkWriteHooksRequest {
+  project_id: string;
+  hooks: Array<{
+    filename: string;
+    content: string;
+    active?: boolean;
+  }>;
+}
 
-// Simulate Network Latency (300ms - 800ms)
+export interface DeleteHookRequest {
+  project_id: string;
+  hook_filename: string;
+  active?: boolean;
+}
+
+export interface RenameHookRequest {
+  project_id: string;
+  old_filename: string;
+  new_filename: string;
+  active?: boolean;
+}
+
+export interface BulkWriteHooksResponse {
+  status: 'success' | 'failed';
+  operation: 'bulk-write-hooks';
+  error_message?: string;
+  details?: {
+    results?: Array<{
+      filename: string;
+      status: 'success' | 'failed';
+      bytes_written?: number;
+      error_message?: string;
+    }>;
+    total: number;
+    succeeded: number;
+    failed: number;
+    pocketbase_restarted?: boolean;
+  };
+  execution_time?: number;
+}
+
+export interface GetHooksResponse {
+  success: boolean;
+  total: number;
+  hooks: Array<{
+    id: string;
+    filename: string;
+    content: string;
+    active: boolean;
+    created: string;
+    updated: string;
+  }>;
+}
+
+// Internal representation matching new schema
+interface MockHookRecord {
+  id: string;
+  project_id: string;
+  filename: string;
+  content: string;
+  created: string;
+  updated: string;
+}
+
+let dbHooks: MockHookRecord[] = [
+    {
+        id: 'hook_seed_1',
+        project_id: 'k5ud5kz3hb62n2p',
+        filename: 'config.json',
+        content: JSON.stringify({ env: 'DEV' }, null, 2),
+        created: new Date().toISOString(),
+        updated: new Date().toISOString()
+    }
+];
+
 const delay = (ms?: number) => new Promise(resolve => setTimeout(resolve, ms || 300 + Math.random() * 500));
 
-// --- API Service ---
 export const mockApi = {
   
-  // GET /api/hooks
-  async getHooks(): Promise<HookFile[]> {
-    await delay();
-    return Promise.resolve([...dbHooks]); // Return distinct copy
-  },
-
-  // GET /api/hooks/:id
-  async getHookById(id: string): Promise<HookFile> {
-    await delay();
-    const hook = dbHooks.find(h => h.id === id);
-    if (!hook) throw new Error("404: Hook not found");
-    return { ...hook };
-  },
-
-  // POST /api/hooks
-  async createHook(filename: string, content: string = ''): Promise<HookFile> {
-    await delay();
+  async bulkWriteHooks(request: BulkWriteHooksRequest): Promise<BulkWriteHooksResponse> {
+    await delay(500);
+    const results: any[] = [];
+    let succeeded = 0;
     
-    // Validation: Check duplicate filename
-    if (dbHooks.some(h => h.filename === filename)) {
-        throw new Error("409: Filename already exists in this project.");
+    for (const hook of request.hooks) {
+        const existingIndex = dbHooks.findIndex(h => h.project_id === request.project_id && h.filename === hook.filename);
+        if (existingIndex >= 0) {
+            dbHooks[existingIndex] = { ...dbHooks[existingIndex], content: hook.content, updated: new Date().toISOString() };
+        } else {
+            dbHooks.push({
+                id: `hk_${Math.random().toString(36).substr(2, 9)}`,
+                project_id: request.project_id,
+                filename: hook.filename,
+                content: hook.content,
+                created: new Date().toISOString(),
+                updated: new Date().toISOString()
+            });
+        }
+        results.push({ filename: hook.filename, status: 'success', bytes_written: hook.content.length });
+        succeeded++;
     }
 
-    const newHook: HookFile = {
-      id: `hk_${Math.random().toString(36).substr(2, 9)}`,
-      project_id: 'proj_default',
-      filename,
-      content,
-      version: 1,
-      is_deployed: false,
-      deployed_by: null,
-      note: 'Initial draft',
-      created: new Date().toISOString(),
-      updated: new Date().toISOString()
+    return {
+        status: 'success',
+        operation: 'bulk-write-hooks',
+        details: { results, total: request.hooks.length, succeeded, failed: 0, pocketbase_restarted: true },
+        execution_time: 0.5
     };
-
-    dbHooks.push(newHook);
-    return newHook;
   },
 
-  // PATCH /api/hooks/:id
+  async getProjectHooks(projectId: string): Promise<GetHooksResponse> {
+      await delay();
+      const hooks = dbHooks.filter(h => h.project_id === projectId);
+      return {
+          success: true,
+          total: hooks.length,
+          hooks: hooks.map(h => ({ ...h, active: true }))
+      };
+  },
+
+  // Simplified Legacy Adapters for UI
+  async getHooks(): Promise<HookFile[]> {
+    const res = await this.getProjectHooks('k5ud5kz3hb62n2p');
+    return res.hooks.map(h => ({
+        id: h.id,
+        project_id: 'k5ud5kz3hb62n2p',
+        filename: h.filename,
+        content: h.content,
+        created: h.created,
+        updated: h.updated
+    }));
+  },
+
   async updateHook(id: string, updates: Partial<HookFile>): Promise<HookFile> {
-    await delay(200); // Faster than fully fetch
-    
-    const index = dbHooks.findIndex(h => h.id === id);
-    if (index === -1) throw new Error("404: Hook not found");
-
-    // Logic: If content changes, it becomes 'not deployed' (unless strictly deployed via deploy endpoint)
-    const current = dbHooks[index];
-    const isContentChanged = updates.content && updates.content !== current.content;
-
-    const updatedHook = {
-        ...current,
-        ...updates,
-        updated: new Date().toISOString(),
-        is_deployed: isContentChanged ? false : current.is_deployed
-    };
-
-    dbHooks[index] = updatedHook;
-    return updatedHook;
+    const hook = dbHooks.find(h => h.id === id);
+    if (!hook) throw new Error("Not found");
+    const updated = { ...hook, ...updates, updated: new Date().toISOString() };
+    dbHooks = dbHooks.map(h => h.id === id ? updated : h);
+    return updated;
   },
 
-  // POST /api/hooks/:id/deploy
-  async deployHook(id: string, note: string): Promise<HookFile> {
-    await delay(800); // Deploy takes longer
-    
-    const index = dbHooks.findIndex(h => h.id === id);
-    if (index === -1) throw new Error("404: Hook not found");
-    
-    const hook = dbHooks[index];
-
-    // 1. Create Snapshot (History)
-    if (!dbVersions[id]) dbVersions[id] = [];
-    dbVersions[id].unshift({
-        version: hook.version,
-        content: hook.content, // Save the state BEFORE incrementing, or current state? Usually current state becomes vX
-        deployed_at: new Date().toISOString(),
-        deployed_by: MOCK_USER,
-        note: note || 'Manual deploy'
-    });
-
-    // 2. Update Hook
-    const deployedHook = {
-        ...hook,
-        version: hook.version + 1,
-        is_deployed: true,
-        deployed_by: MOCK_USER,
-        note: note,
-        updated: new Date().toISOString(),
-        last_deployed_at: new Date().toISOString()
-    };
-
-    dbHooks[index] = deployedHook;
-    return deployedHook;
+  async createHook(filename: string, content: string): Promise<HookFile> {
+      const newHook = {
+          id: `hk_${Math.random().toString(36).substr(2, 9)}`,
+          project_id: 'k5ud5kz3hb62n2p',
+          filename,
+          content,
+          created: new Date().toISOString(),
+          updated: new Date().toISOString()
+      };
+      dbHooks.push(newHook);
+      return newHook;
   },
 
-  // DELETE /api/hooks/:id
+  async deployHook(id: string): Promise<HookFile> {
+      return this.updateHook(id, {});
+  },
+
   async deleteHook(id: string): Promise<void> {
-    await delay();
-    const initialLen = dbHooks.length;
-    dbHooks = dbHooks.filter(h => h.id !== id);
-    if (dbHooks.length === initialLen) throw new Error("404: Hook not found");
-    delete dbVersions[id];
-  },
-
-  // GET /api/hooks/:id/versions
-  async getHistory(id: string): Promise<any[]> {
-     await delay();
-     return dbVersions[id] || [];
+      dbHooks = dbHooks.filter(h => h.id !== id);
   }
 };
